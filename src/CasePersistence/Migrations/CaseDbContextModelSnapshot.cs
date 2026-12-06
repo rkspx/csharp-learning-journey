@@ -22,6 +22,21 @@ namespace CaseApi.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("CaseApi.Data.AlertReceiptEntity", b =>
+                {
+                    b.Property<string>("DeploymentId")
+                        .HasColumnType("text")
+                        .HasColumnName("deployment_id");
+
+                    b.Property<string>("AlertId")
+                        .HasColumnType("text")
+                        .HasColumnName("alert_id");
+
+                    b.HasKey("DeploymentId", "AlertId");
+
+                    b.ToTable("alert_receipt", "public");
+                });
+
             modelBuilder.Entity("CaseApi.Data.CaseActivityEntity", b =>
                 {
                     b.Property<string>("Id")
