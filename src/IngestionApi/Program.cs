@@ -41,8 +41,9 @@ app.MapPost("/alerts", async (
             sequence = ack.Seq
         });
     }
-    catch(NatsException)
+    catch (NatsException ex)
     {
+        app.Logger.LogError(ex, "Failed to publish alert to JetStream");
         return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
     }
     catch (OperationCanceledException) when (!requestAborted.IsCancellationRequested)
