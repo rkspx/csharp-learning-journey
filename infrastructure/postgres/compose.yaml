@@ -1,4 +1,4 @@
-name: wazuh-day06
+name: wazuh-portfolio-postgres
 services:
   postgres:
     image: postgres:18.7
@@ -8,6 +8,8 @@ services:
       POSTGRES_DB: case_ef_learning
     ports:
       - "127.0.0.1:15433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U learner -d case_ef_learning"]
       interval: 5s
@@ -16,3 +18,4 @@ services:
 
 volumes:
   postgres_data:
+    name: wazuh-portfolio-postgres-data
