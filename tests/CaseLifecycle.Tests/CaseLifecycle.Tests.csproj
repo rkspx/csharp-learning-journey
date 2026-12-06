@@ -19,7 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\day-02\CaseLifecycle\CaseLifecycle.csproj" />
+    <ProjectReference Include="..\..\examples\CaseLifecycle\CaseLifecycle.csproj" />
   </ItemGroup>
 
 </Project>

@@ -21,7 +21,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\day-06\CaseApi\CaseApi.csproj" />
+    <ProjectReference Include="..\..\src\CaseApi\CaseApi.csproj" />
   </ItemGroup>
 
 </Project>
