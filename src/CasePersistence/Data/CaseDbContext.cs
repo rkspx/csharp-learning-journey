@@ -13,6 +13,7 @@ public class CaseDbContext: IdentityDbContext<IdentityUser>
 
     public DbSet<CaseEntity> Cases => Set<CaseEntity>();
     public DbSet<CaseActivityEntity> CaseActivities => Set<CaseActivityEntity>();
+    public DbSet<AlertReceiptEntity> AlertReceipts => Set<AlertReceiptEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -79,5 +80,15 @@ public class CaseDbContext: IdentityDbContext<IdentityUser>
             .HasForeignKey(a => a.CaseId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        var receipt = modelBuilder.Entity<AlertReceiptEntity>();
+        receipt.ToTable("alert_receipt", "public");
+        receipt.HasKey(r => new { r.DeploymentId, r.AlertId });
+        receipt.Property(r => r.DeploymentId)
+            .HasColumnName("deployment_id")
+            .IsRequired();
+        receipt.Property(r => r.AlertId)
+            .HasColumnName("alert_id")
+            .IsRequired();
+        
     }
 }
