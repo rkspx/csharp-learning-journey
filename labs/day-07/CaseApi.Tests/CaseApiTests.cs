@@ -594,4 +594,41 @@ public class CaseAPITests
             await db.Cases.Where(c => c.Id == caseId).ExecuteDeleteAsync();
         }
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    public async Task CreateCase_WithInvalidTitle_ReturnsBadRequest(string? title)
+    {
+        using var factory = new CaseApiFactory();
+        using var client = factory.CreateClient();
+        using var scope = factory.Services.CreateScope();
+        await SignInAsync(client, scope.ServiceProvider, "Analyst");
+        using var response = await client.PostAsJsonAsync("/cases", new { title });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        JsonElement body = await response.Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.Equal(
+            "Title is required",
+            body.GetProperty("error").GetString()
+        );
+    }
+
+    [Fact]
+    public async Task CreateCase_WithNullBody_returnsBadRequest()
+    {
+        using var factory = new CaseApiFactory();
+        using var scope = factory.Services.CreateScope();
+        using var client = factory.CreateClient();
+        await SignInAsync(client, scope.ServiceProvider, "Analyst");
+        using var response = await client.PostAsync("/cases", content:null);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        JsonElement body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(
+            "Title is required",
+            body.GetProperty("error").GetString()
+        );
+    }
 }
