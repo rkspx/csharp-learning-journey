@@ -1,12 +1,16 @@
-using System.Reflection.Metadata;
 using NATS.Client.JetStream;
 using NATS.Client.JetStream.Models;
 using NATS.Net;
-using Npgsql;
+using CaseApi.Data;
+using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 
 namespace AlertWorker;
 
-public class Worker(NatsClient client, ILogger<Worker> logger) : BackgroundService
+public class Worker(
+    NatsClient client, 
+    IDbContextFactory<CaseDbContext> dbFactory,
+    ILogger<Worker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -24,54 +28,112 @@ public class Worker(NatsClient client, ILogger<Worker> logger) : BackgroundServi
             "ALERTS", config, stoppingToken);
 
         logger.LogInformation(
-            "Connected to consumer {Consumer} on stream {Stram}",
+            "Connected to consumer {Consumer} on stream {Stream}",
             consumer.Info.Name,
             "ALERTS"
         );
 
-        var delivery = await consumer.NextAsync<byte[]>(
-            cancellationToken: stoppingToken
-        );
-
-        if (delivery is not {} message)
+        while (!stoppingToken.IsCancellationRequested)
         {
-            logger.LogInformation("no alert arrived before the pull timed out.");            
-            return;
-        }        
+            var delivery = await consumer.NextAsync<byte[]>(
+                cancellationToken: stoppingToken
+            );
 
-        logger.LogInformation(
-            "Received stream sequence {Sequence}, delivery attempt {Attempt}",
-            message.Metadata?.Sequence.Stream,
-            message.Metadata?.NumDelivered
-        );
+            if (delivery is not {} message)
+            {
+                logger.LogInformation("no alert arrived before the pull timed out.");            
+                continue;
+            } 
 
-        await message.AckAsync(cancellationToken: stoppingToken);
-        logger.LogInformation(
-          "Sent acknowledgement from stream sequence {Sequence}",
-          message.Metadata?.Sequence.Stream  
-        );
+            
+            logger.LogInformation(
+                "Received stream sequence {Sequence}, delivery attempt {Attempt}",
+                message.Metadata?.Sequence.Stream,
+                message.Metadata?.NumDelivered
+            );
+
+            if (message.Data is null)
+            {
+                logger.LogError("Received an empty alert payload.");
+                return;
+            }   
+
+            AlertMessage? alert;    
+
+            try
+            {
+                alert = JsonSerializer.Deserialize<AlertMessage>(message.Data);
+            }
+            catch (JsonException ex)
+            {
+                logger.LogWarning(
+                    ex,
+                    "Invalid JSON at stream sequence {Sequence}, delivery attempt {Attempt}",
+                    message.Metadata?.Sequence.Stream,
+                    message.Metadata?.NumDelivered
+                );
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(alert?.DeploymentId) ||
+                string.IsNullOrWhiteSpace(alert.AlertId))
+            {
+                logger.LogError("Invalid alert payload.");
+                return;
+            }
+
+            await using var db = await dbFactory.CreateDbContextAsync(stoppingToken);
+            await using var transaction = await db.Database.BeginTransactionAsync(stoppingToken);
+
+            bool inserted = await TryInsertReceiptAsync(
+                db,
+                alert.DeploymentId,
+                alert.AlertId,
+                stoppingToken
+            );
+
+            if (inserted)
+            {
+                db.Cases.Add(new()
+                {
+                    Title = $"Alert {alert.AlertId} from {alert.DeploymentId}"
+                });
+                await db.SaveChangesAsync(stoppingToken);
+            }
+            else
+            {
+                logger.LogInformation(
+                    "Received duplicate alert: {AlertID} on deployment {DeploymentId}",
+                    alert.AlertId,
+                    alert.DeploymentId
+                );
+            }
+
+            await transaction.CommitAsync(stoppingToken);
+
+            await message.AckAsync(cancellationToken: stoppingToken);
+            logger.LogInformation(
+            "Sent acknowledgement from stream sequence {Sequence}",
+            message.Metadata?.Sequence.Stream  
+            );
+        }
     }
 
     private static async Task<bool> TryInsertReceiptAsync(
-        NpgsqlConnection connection,
-        NpgsqlTransaction transaction,
+        CaseDbContext db,
         string deploymentId,
         string alertId,
         CancellationToken cancellationToken
     )
     {
-        const string sql = """
-        INSERT INTO public.alert_receipt (deployment_id, alert_id)
-        VALUES ($1, $2)
-        ON CONFLICT (deployment_id, alert_id) DO NOTHING
-        RETURNING alert_id;
-        """;
-
-        await using var command = new NpgsqlCommand(sql, connection, transaction);
-        command.Parameters.AddWithValue(deploymentId);
-        command.Parameters.AddWithValue(alertId);
-
-        var result = await command.ExecuteScalarAsync(cancellationToken);
-        return result is not null;
+        int rowsAffected = await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO public.alert_receipt (deployment_id, alert_id)
+            VALUES ({deploymentId}, {alertId})
+            ON CONFLICT (deployment_id, alert_id) DO NOTHING;
+            """,
+            cancellationToken
+        );
+        return rowsAffected == 1;
     }
 }
